@@ -1,0 +1,275 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AvaloniaMpdClient.ViewModels"
+        xmlns:models="using:AvaloniaMpdClient.Models"
+        x:Class="AvaloniaMpdClient.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Width="1120" Height="700"
+        MinWidth="900" MinHeight="540"
+        Title="Avalonia MPD Client">
+
+    <Window.Styles>
+        <!-- Repeat / Random / Consume トグルボタンのON時ハイライト -->
+        <Style Selector="ToggleButton.modeToggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1D6FD8"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*" Margin="16" RowSpacing="14">
+
+        <!-- 1. 接続バー (TCP または /run/mpd/socket) -->
+        <Border Grid.Row="0" Background="#1E1E1E" CornerRadius="8" Padding="12">
+            <Grid ColumnDefinitions="*,100,Auto,Auto" ColumnSpacing="8">
+                <TextBox Grid.Column="0" Text="{Binding Host}" Watermark="ホストIP または UNIXソケットパス (/run/mpd/socket)"/>
+                <NumericUpDown Grid.Column="1" Value="{Binding Port}" Minimum="1" Maximum="65535" ShowButtonSpinner="False"/>
+                <Button Grid.Column="2" Content="接続" Command="{Binding ConnectCommand}" Classes="accent"/>
+                <TextBlock Grid.Column="3" Text="{Binding ConnectionStatus}" VerticalAlignment="Center" Opacity="0.85" Margin="8,0,0,0" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+        </Border>
+
+        <!-- 2. プレイヤー本体 (ジャケット + 曲情報 + シークバー + 操作ボタン) -->
+        <Border Grid.Row="1" Background="#1E1E1E" CornerRadius="8" Padding="16">
+            <Grid ColumnDefinitions="150,*" ColumnSpacing="20">
+
+                <!-- アルバムアート -->
+                <Border Grid.Column="0" Width="150" Height="150" CornerRadius="8" ClipToBounds="True" Background="#2B2B2B">
+                    <Panel>
+                        <TextBlock Text="No Artwork" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.4"
+                                   IsVisible="{Binding AlbumArt, Converter={x:Static ObjectConverters.IsNull}}"/>
+                        <Image Source="{Binding AlbumArt}" Stretch="UniformToFill"/>
+                    </Panel>
+                </Border>
+
+                <!-- 情報とコントロール -->
+                <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="6">
+                    <TextBlock Grid.Row="0" Text="{Binding TrackTitle}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="1" Text="{Binding TrackArtist}" FontSize="14" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" Text="{Binding TrackAlbum}" FontSize="12" Opacity="0.6" TextTrimming="CharacterEllipsis"/>
+
+                    <!-- シークバー -->
+                    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center" Margin="0,6,0,0">
+                        <TextBlock Grid.Column="0" Text="{Binding ElapsedFormatted}" FontSize="12" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" x:Name="SeekSlider"
+                                Minimum="0" Maximum="{Binding DurationSeconds}"
+                                Value="{Binding ElapsedSeconds}"
+                                IsEnabled="{Binding DurationSeconds}"
+                                PointerReleased="SeekSlider_PointerReleased"/>
+                        <TextBlock Grid.Column="2" Text="{Binding DurationFormatted}" FontSize="12" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- 再生ボタン群・再生モードトグル・音量 -->
+                    <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Bottom">
+                        <!-- 基本操作 -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                            <Button Content="⏮ 前へ" Command="{Binding PreviousCommand}"/>
+                            <Button Content="{Binding PlayPauseLabel}" Command="{Binding TogglePlayPauseCommand}" Width="102" HorizontalContentAlignment="Center"/>
+                            <Button Content="⏹ 停止" Command="{Binding StopCommand}"/>
+                            <Button Content="⏭ 次へ" Command="{Binding NextCommand}"/>
+                        </StackPanel>
+
+                        <!-- 再生モード (Repeat / Random / Consume) -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ToggleButton Classes="modeToggle"
+                                          Content="🔁 リピート"
+                                          IsChecked="{Binding IsRepeat, Mode=TwoWay}"
+                                          FontSize="12" Padding="8,5"
+                                          ToolTip.Tip="リピート再生 (repeat): キューの最後まで再生したら最初に戻ります"/>
+                            <ToggleButton Classes="modeToggle"
+                                          Content="🔀 ランダム"
+                                          IsChecked="{Binding IsRandom, Mode=TwoWay}"
+                                          FontSize="12" Padding="8,5"
+                                          ToolTip.Tip="ランダム再生 (random): キュー内の曲をランダムな順番で再生します"/>
+                            <ToggleButton Classes="modeToggle"
+                                          Content="🔥 Consume"
+                                          IsChecked="{Binding IsConsume, Mode=TwoWay}"
+                                          FontSize="12" Padding="8,5"
+                                          ToolTip.Tip="Consumeモード (consume): 再生が終わった曲をキューから自動的に削除します"/>
+                        </StackPanel>
+
+                        <!-- 音量 -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="🔊" VerticalAlignment="Center"/>
+                            <Slider Width="105" Minimum="0" Maximum="100" Value="{Binding Volume}"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 3. ブラウザ(左: ライブラリ / プレイリスト・ラジオ) & 再生キュー(右: ドロップ先) -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+
+            <!-- 左ペイン: タブ切り替え (ライブラリ / プレイリスト & ラジオ) -->
+            <Border Grid.Column="0" Background="#1E1E1E" CornerRadius="8" Padding="8">
+                <TabControl Padding="4">
+
+                    <!-- タブ1: ライブラリ（フォルダツリー） -->
+                    <TabItem Header="📁 ライブラリ">
+                        <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="0,6,0,0">
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                <TextBlock Grid.Column="0" Text="フォルダ / .m3u8（D&amp;D可）" FontSize="12" Opacity="0.75" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Content="DB更新" Command="{Binding UpdateDatabaseCommand}" FontSize="11" Padding="8,4" ToolTip.Tip="MPDサーバーの音楽データベースを再スキャンします"/>
+                                <Button Grid.Column="2" Content="再読込" Command="{Binding RefreshLibraryRootCommand}" FontSize="11" Padding="8,4"/>
+                            </Grid>
+
+                            <TreeView Grid.Row="1"
+                                      ItemsSource="{Binding LibraryNodes}"
+                                      Background="Transparent"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <TreeView.Styles>
+                                    <Style Selector="TreeViewItem" x:DataType="models:LibraryNode">
+                                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                                    </Style>
+                                    <Style Selector="TreeViewItem /template/ ContentPresenter#PART_HeaderPresenter">
+                                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                                    </Style>
+                                </TreeView.Styles>
+                                <TreeView.ItemTemplate>
+                                    <TreeDataTemplate x:DataType="models:LibraryNode" ItemsSource="{Binding Children}">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Margin="0,2,10,2"
+                                              Background="Transparent"
+                                              PointerPressed="LibraryNode_PointerPressed"
+                                              PointerMoved="LibraryNode_PointerMoved"
+                                              PointerReleased="LibraryNode_PointerReleased">
+                                            <TextBlock Grid.Column="0" Text="{Binding Icon}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}"/>
+                                            <Button Grid.Column="2" Content="+ 追加"
+                                                    Command="{Binding AddToQueueCommand}"
+                                                    IsVisible="{Binding !IsPlaceholder}"
+                                                    FontSize="11" Padding="6,2"/>
+                                            <Button Grid.Column="3" Content="▶ 再生"
+                                                    Command="{Binding ReplaceAndPlayCommand}"
+                                                    IsVisible="{Binding !IsPlaceholder}"
+                                                    FontSize="11" Padding="6,2"/>
+                                        </Grid>
+                                    </TreeDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- タブ2: プレイリスト (m3u/m3u8) & インターネットラジオ -->
+                    <TabItem Header="📜 プレイリスト / ラジオ">
+                        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,6,0,0">
+
+                            <!-- A. インターネットラジオURL追加 -->
+                            <Border Background="#262626" CornerRadius="6" Padding="8">
+                                <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                                    <TextBlock Grid.Row="0" Text="📻 インターネットラジオURLを追加" FontSize="12" FontWeight="SemiBold" Opacity="0.85"/>
+                                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                        <TextBox Grid.Column="0" Text="{Binding RadioUrl}" Watermark="http://... (ストリームURL または .m3u/.m3u8 URL)" FontSize="12"/>
+                                        <Button Grid.Column="1" Content="+ 追加" Command="{Binding AddRadioStreamCommand}" FontSize="11" Padding="8,4">
+                                            <Button.CommandParameter>
+                                                <x:Boolean>False</x:Boolean>
+                                            </Button.CommandParameter>
+                                        </Button>
+                                        <Button Grid.Column="2" Content="▶ 再生" Command="{Binding AddRadioStreamCommand}" FontSize="11" Padding="8,4">
+                                            <Button.CommandParameter>
+                                                <x:Boolean>True</x:Boolean>
+                                            </Button.CommandParameter>
+                                        </Button>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <!-- B. サーバー保存済みプレイリスト (.m3u8) 操作 & ローカルM3U直接登録 -->
+                            <Border x:Name="StoredPlaylistDropZone" Background="#262626" BorderBrush="Transparent" BorderThickness="2" CornerRadius="6" Padding="8" Grid.Row="1"
+                                    DragDrop.AllowDrop="True">
+                                <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                                        <TextBlock Grid.Column="0" Text="💾 MPDサーバー上のプレイリスト (.m3u8)" FontSize="12" FontWeight="SemiBold" Opacity="0.85" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="※M3Uファイルドロップで直接登録" FontSize="10" Opacity="0.55" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                                        <TextBox Grid.Column="0" Text="{Binding NewPlaylistName}" Watermark="プレイリスト名 (空欄ならM3Uファイル名)" FontSize="12"/>
+                                        <Button Grid.Column="1" Content="M3U登録" Click="ImportM3uToServerButton_Click" Classes="accent" FontSize="11" Padding="8,4"
+                                                ToolTip.Tip="ローカルPCの .m3u / .m3u8 ファイルを再生キューを汚さずにMPDサーバーへ直接登録します"/>
+                                        <Button Grid.Column="2" Content="キュー保存" Command="{Binding SaveQueueToServerPlaylistCommand}" FontSize="11" Padding="8,4"
+                                                ToolTip.Tip="現在の再生キューをサーバーに保存します"/>
+                                        <Button Grid.Column="3" Content="更新" Command="{Binding RefreshStoredPlaylistsCommand}" FontSize="11" Padding="8,4"/>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <!-- C. 保存済みプレイリスト一覧と中身プレビュー -->
+                            <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <Grid RowDefinitions="*,Auto" RowSpacing="6">
+                                    <ListBox Grid.Row="0" ItemsSource="{Binding StoredPlaylists}" SelectedItem="{Binding SelectedStoredPlaylist}" Background="#262626" CornerRadius="6">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="models:MpdPlaylistInfo">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+                                        <Button Content="+ 追加" Command="{Binding LoadStoredPlaylistCommand}" FontSize="11" Padding="8,4">
+                                            <Button.CommandParameter>
+                                                <x:Boolean>False</x:Boolean>
+                                            </Button.CommandParameter>
+                                        </Button>
+                                        <Button Content="▶ 再生" Command="{Binding LoadStoredPlaylistCommand}" FontSize="11" Padding="8,4">
+                                            <Button.CommandParameter>
+                                                <x:Boolean>True</x:Boolean>
+                                            </Button.CommandParameter>
+                                        </Button>
+                                        <Button Content="削除" Command="{Binding DeleteStoredPlaylistCommand}" FontSize="11" Padding="8,4"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Grid.Column="1" Background="#262626" CornerRadius="6" Padding="6">
+                                    <Grid RowDefinitions="Auto,*" RowSpacing="4">
+                                        <TextBlock Grid.Row="0" Text="内容プレビュー" FontSize="11" Opacity="0.65"/>
+                                        <ListBox Grid.Row="1" ItemsSource="{Binding StoredPlaylistTracks}" Background="Transparent">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate x:DataType="models:MpdSong">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding File}" FontSize="10" Opacity="0.5" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                        </Grid>
+                    </TabItem>
+
+                </TabControl>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Width="4" Background="Transparent" ResizeDirection="Columns"/>
+
+            <!-- 右ペイン: 再生キュー一覧（ライブラリ項目・ローカルm3u8ファイルのドロップ受け入れ） -->
+            <Border Grid.Column="2" x:Name="QueueDropZone" Background="#1E1E1E" BorderBrush="Transparent" BorderThickness="2" CornerRadius="8" Padding="12"
+                    DragDrop.AllowDrop="True">
+                <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                        <TextBlock Grid.Column="0" Text="再生キュー（D&amp;D可）" FontWeight="SemiBold" Opacity="0.85" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="1" Content="🔀 並び替え" Command="{Binding ShuffleQueueCommand}" FontSize="11" Padding="8,4" ToolTip.Tip="現在の再生キューの曲順をシャッフルします (shuffle)"/>
+                        <Button Grid.Column="2" Content="M3U読込" Click="ImportM3uButton_Click" FontSize="11" Padding="8,4" ToolTip.Tip="ローカルPCの .m3u / .m3u8 ファイルを開いてキューに追加"/>
+                        <Button Grid.Column="3" Content="M3U保存" Click="ExportM3uButton_Click" FontSize="11" Padding="8,4" ToolTip.Tip="現在のキューをローカルPCに .m3u8 ファイルとして保存"/>
+                        <Button Grid.Column="4" Content="クリア" Command="{Binding ClearQueueCommand}" FontSize="11" Padding="8,4"/>
+                    </Grid>
+
+                    <ListBox Grid.Row="1" ItemsSource="{Binding Queue}" DoubleTapped="QueueList_DoubleTapped" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:MpdSong">
+                                <Grid ColumnDefinitions="32,2*,2*,Auto" ColumnSpacing="8">
+                                    <TextBlock Grid.Column="0" Text="{Binding Pos}" Opacity="0.5"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding DisplayArtist}" Opacity="0.7" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding DurationFormatted}" Opacity="0.6"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+        </Grid>
+    </Grid>
+</Window>
